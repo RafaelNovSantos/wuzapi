@@ -1684,10 +1684,12 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 		log.Info().Str("jid", evt.JID.String()).Msg("Identity changed")
 	case *events.NewsletterJoin:
 		postmap["type"] = "NewsletterJoin"
+		postmap["jid"] = evt.ID.String()
 		dowebhook = 1
 		log.Info().Str("jid", evt.ID.String()).Msg("Newsletter joined")
 	case *events.NewsletterLeave:
 		postmap["type"] = "NewsletterLeave"
+		postmap["jid"] = evt.ID.String()
 		dowebhook = 1
 		log.Info().Str("jid", evt.ID.String()).Msg("Newsletter left")
 	case *events.NewsletterMuteChange:
