@@ -1444,7 +1444,12 @@ func (s *server) SendImage() http.HandlerFunc {
 			return
 		}
 
-		uploaded, err = clientManager.GetWhatsmeowClient(txtid).Upload(context.Background(), filedata, whatsmeow.MediaImage)
+		isNewsletter := recipient.Server == types.NewsletterServer
+		if isNewsletter {
+			uploaded, err = clientManager.GetWhatsmeowClient(txtid).UploadNewsletter(context.Background(), filedata, whatsmeow.MediaImage)
+		} else {
+			uploaded, err = clientManager.GetWhatsmeowClient(txtid).Upload(context.Background(), filedata, whatsmeow.MediaImage)
+		}
 		if err != nil {
 			s.Respond(w, r, http.StatusInternalServerError, errors.New(fmt.Sprintf("failed to upload file: %v", err)))
 			return
@@ -1466,22 +1471,26 @@ func (s *server) SendImage() http.HandlerFunc {
 			return
 		}
 
-		msg := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+		imageMsg := &waE2E.ImageMessage{
 			Caption:    proto.String(t.Caption),
 			URL:        proto.String(uploaded.URL),
 			DirectPath: proto.String(uploaded.DirectPath),
-			MediaKey:   uploaded.MediaKey,
 			Mimetype: proto.String(func() string {
 				if t.MimeType != "" {
 					return t.MimeType
 				}
 				return http.DetectContentType(filedata)
 			}()),
-			FileEncSHA256: uploaded.FileEncSHA256,
 			FileSHA256:    uploaded.FileSHA256,
 			FileLength:    proto.Uint64(uint64(len(filedata))),
 			JPEGThumbnail: thumbnailBytes,
-		}}
+		}
+		if !isNewsletter {
+			imageMsg.MediaKey = uploaded.MediaKey
+			imageMsg.FileEncSHA256 = uploaded.FileEncSHA256
+		}
+
+		msg := &waE2E.Message{ImageMessage: imageMsg}
 
 		if t.ContextInfo.StanzaID != nil {
 			var qm *waE2E.Message
@@ -1517,7 +1526,11 @@ func (s *server) SendImage() http.HandlerFunc {
 			msg.ImageMessage.ContextInfo.IsForwarded = proto.Bool(true)
 		}
 
-		resp, err = clientManager.GetWhatsmeowClient(txtid).SendMessage(context.Background(), recipient, msg, whatsmeow.SendRequestExtra{ID: msgid})
+		sendExtra := whatsmeow.SendRequestExtra{ID: msgid}
+		if isNewsletter && uploaded.Handle != "" {
+			sendExtra.MediaHandle = uploaded.Handle
+		}
+		resp, err = clientManager.GetWhatsmeowClient(txtid).SendMessage(context.Background(), recipient, msg, sendExtra)
 		if err != nil {
 			s.Respond(w, r, http.StatusInternalServerError, errors.New(fmt.Sprintf("Error sending message: %v", err)))
 			return
@@ -2798,19 +2811,27 @@ func (s *server) SendMessage() http.HandlerFunc {
 		if t.Description != nil {
 			previewDescription = *t.Description
 		}
+		thumbnailData := og.ImageData
+		if len(og.HQImageData) > 0 {
+			// In channels (@newsletter), clients cannot decrypt encrypted CDN thumbnails.
+			// WhatsApp renders channel preview cards using the inline JPEGThumbnail.
+			// Using HQImageData (600x600, ~26KB) renders a crisp high-res preview card!
+			thumbnailData = og.HQImageData
+		}
+
 		msg := &waE2E.Message{
 			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 				Text:          proto.String(t.Body),
 				MatchedText:   proto.String(url),
 				Title:         proto.String(previewTitle),
 				Description:   proto.String(previewDescription),
-				JPEGThumbnail: og.ImageData,
+				JPEGThumbnail: thumbnailData,
 			},
 		}
-		// Upload the high-res thumbnail so clients render the large preview
-		// card; without these fields only the small inline thumbnail shows.
-		// Uses in-memory caching and automatic retry for resilience and speed.
-		if len(og.HQImageData) > 0 {
+		// Upload the high-res thumbnail so regular chat clients render the large preview card.
+		// NOTE: Newsletters cannot use encrypted CDN thumbnails (no shared MediaKey in channels).
+		// For newsletters, high resolution is delivered directly via the unencrypted JPEGThumbnail.
+		if len(og.HQImageData) > 0 && recipient.Server != types.NewsletterServer {
 			cli := clientManager.GetWhatsmeowClient(txtid)
 			uploaded, upErr := uploadThumbnailWithCache(r.Context(), cli, txtid, og.HQImageData, og.HQWidth, og.HQHeight)
 			if upErr != nil {
