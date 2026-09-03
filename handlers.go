@@ -2828,10 +2828,10 @@ func (s *server) SendMessage() http.HandlerFunc {
 				JPEGThumbnail: thumbnailData,
 			},
 		}
-		// Upload the high-res thumbnail so regular chat clients render the large preview card.
-		// NOTE: Newsletters cannot use encrypted CDN thumbnails (no shared MediaKey in channels).
-		// For newsletters, high resolution is delivered directly via the unencrypted JPEGThumbnail.
-		if len(og.HQImageData) > 0 && recipient.Server != types.NewsletterServer {
+		// Upload the high-res thumbnail so clients render the large preview
+		// card; without these fields only the small inline thumbnail shows.
+		// Uses in-memory caching and automatic retry for resilience and speed.
+		if len(og.HQImageData) > 0 {
 			cli := clientManager.GetWhatsmeowClient(txtid)
 			uploaded, upErr := uploadThumbnailWithCache(r.Context(), cli, txtid, og.HQImageData, og.HQWidth, og.HQHeight)
 			if upErr != nil {
