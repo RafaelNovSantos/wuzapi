@@ -772,22 +772,38 @@ func fetchOpenGraphImage(ctx context.Context, pageURL *url.URL, imageURLStr stri
 		return
 	}
 
-	imageURL, err := url.Parse(imageURLStr)
-	if err != nil {
-		log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to parse Open Graph image URL")
-		return
-	}
+	var imgBytes []byte
 
-	resolvedImageURL := pageURL.ResolveReference(imageURL).String()
-	imgBytes, _, err := fetchURLBytes(ctx, resolvedImageURL, openGraphImageMaxBytes)
-	if err != nil {
-		log.Warn().Err(err).Str("imageURL", resolvedImageURL).Msg("Failed to fetch Open Graph image")
-		return
+	// Support data: URIs (e.g. "data:image/jpeg;base64,/9j/...") so that
+	// callers can supply pre-fetched image bytes without an extra HTTP round-trip.
+	// This eliminates download latency/timeout issues for callers that have
+	// already resolved the image (e.g. the PreviewImage field in SendMessage).
+	if strings.HasPrefix(imageURLStr, "data:") {
+		du, decErr := dataurl.DecodeString(imageURLStr)
+		if decErr != nil {
+			log.Warn().Err(decErr).Msg("Failed to decode data: URI for Open Graph image")
+			return
+		}
+		imgBytes = du.Data
+	} else {
+		imageURL, err := url.Parse(imageURLStr)
+		if err != nil {
+			log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to parse Open Graph image URL")
+			return
+		}
+
+		resolvedImageURL := pageURL.ResolveReference(imageURL).String()
+		var err2 error
+		imgBytes, _, err2 = fetchURLBytes(ctx, resolvedImageURL, openGraphImageMaxBytes)
+		if err2 != nil {
+			log.Warn().Err(err2).Str("imageURL", resolvedImageURL).Msg("Failed to fetch Open Graph image")
+			return
+		}
 	}
 
 	imgConfig, _, err := image.DecodeConfig(bytes.NewReader(imgBytes))
 	if err != nil {
-		log.Warn().Err(err).Str("imageURL", resolvedImageURL).Msg("Failed to decode Open Graph image config")
+		log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to decode Open Graph image config")
 		return
 	}
 
@@ -795,14 +811,14 @@ func fetchOpenGraphImage(ctx context.Context, pageURL *url.URL, imageURLStr stri
 		log.Warn().
 			Int("width", imgConfig.Width).
 			Int("height", imgConfig.Height).
-			Str("imageURL", resolvedImageURL).
+			Str("imageURL", imageURLStr).
 			Msg("Open Graph image dimensions too large")
 		return
 	}
 
 	img, _, err := image.Decode(bytes.NewReader(imgBytes))
 	if err != nil {
-		log.Warn().Err(err).Str("imageURL", resolvedImageURL).Msg("Failed to decode Open Graph image")
+		log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to decode Open Graph image")
 		return
 	}
 
