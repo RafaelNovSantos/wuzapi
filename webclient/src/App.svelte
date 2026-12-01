@@ -4,6 +4,7 @@
   import Avatar from './Avatar.svelte';
   import { createAvatarCache, avatarContextKey } from './lib/avatars.js';
   import Media from './Media.svelte';
+  import LinkPreview from './LinkPreview.svelte';
   import Recorder from './Recorder.svelte';
   import { createAPI, readFile } from './lib/api.js';
   import {
@@ -1186,6 +1187,9 @@
                           {api}
                           onplayed={markPlayed}
                         />{/key}
+                    {/if}
+                    {#if !message.deleted && message.linkPreview}
+                      <LinkPreview preview={message.linkPreview} />
                     {/if}
                     {#if message.text}<p>
                         {message.text}

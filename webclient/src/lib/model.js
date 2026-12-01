@@ -39,6 +39,63 @@ export function unwrapMessage(value) {
 export function accountJID(jid = '') {
   return jid.replace(/[.:][^@]*(?=@)/, '');
 }
+export function safeThumbnailURL(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^data:/i.test(trimmed)) {
+    return /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(
+      trimmed,
+    )
+      ? trimmed
+      : '';
+  }
+  const cleaned = trimmed.replace(/\s+/g, '');
+  if (
+    cleaned.length < 4 ||
+    cleaned.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)
+  ) {
+    return '';
+  }
+  let mime = 'image/jpeg';
+  if (cleaned.startsWith('iVBOR')) mime = 'image/png';
+  else if (cleaned.startsWith('UklGR')) mime = 'image/webp';
+  else if (cleaned.startsWith('R0lGO')) mime = 'image/gif';
+  return `data:${mime};base64,${cleaned}`;
+}
+
+export function safeLinkURL(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  try {
+    const url = new URL(trimmed);
+    return ['http:', 'https:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+      ? url.href
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+export function extractLinkPreview(message) {
+  const ext = field(message, 'extendedTextMessage');
+  if (!ext || typeof ext !== 'object') return null;
+  const thumbnail = safeThumbnailURL(field(ext, 'JPEGThumbnail'));
+  const title = String(field(ext, 'title') || '').trim();
+  const description = String(field(ext, 'description') || '').trim();
+  if (!thumbnail && !title && !description) return null;
+  const rawURL = String(
+    field(ext, 'canonicalURL') || field(ext, 'matchedText') || '',
+  ).trim();
+  const url = safeLinkURL(rawURL);
+  const domain = url ? new URL(url).hostname.replace(/^www\./i, '') : '';
+  return { thumbnail, title, description, url, domain };
+}
+
 export function normalizeMessage(row, ownJID = '') {
   const event = storedEvent(row);
   const info = field(event, 'Info') || {};
@@ -74,6 +131,7 @@ export function normalizeMessage(row, ownJID = '') {
     info,
     event,
     message,
+    linkPreview: !kind || kind === 'text' ? extractLinkPreview(message) : null,
     target:
       row.quoted_message_id ||
       field(field(protocol, 'key'), 'ID') ||
@@ -106,6 +164,7 @@ export function displayMessages(rows, ownJID) {
       target.text = 'Mensaje eliminado';
       target.media = null;
       target.media_link = '';
+      target.linkPreview = null;
     }
     if (row.message_type === 'edit' && !target.deleted) {
       target.text = row.text;

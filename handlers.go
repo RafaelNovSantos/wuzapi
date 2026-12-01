@@ -2232,7 +2232,7 @@ func (s *server) SendButtons() http.HandlerFunc {
 	}
 
 	type sendButtonsStruct struct {
-		Envelope string `json:"Envelope,omitempty"`
+		Envelope      string            `json:"Envelope,omitempty"`
 		Phone         string            `json:"Phone"`
 		Body          string            `json:"Body"`
 		Text          string            `json:"text"`
@@ -2827,9 +2827,9 @@ func (s *server) SendMessage() http.HandlerFunc {
 		Phone         string
 		Body          string
 		LinkPreview   bool
-		Title         *string        `json:"Title,omitempty"`
-		Description   *string        `json:"Description,omitempty"`
-		PreviewImage  *string        `json:"PreviewImage,omitempty"`
+		Title         *string `json:"Title,omitempty"`
+		Description   *string `json:"Description,omitempty"`
+		PreviewImage  *string `json:"PreviewImage,omitempty"`
 		Id            string
 		ContextInfo   waE2E.ContextInfo
 		MentionAll    bool
@@ -2975,7 +2975,7 @@ func (s *server) SendMessage() http.HandlerFunc {
 		}
 		historyStr := r.Context().Value("userinfo").(Values).Get("History")
 		historyLimit, _ := strconv.Atoi(historyStr)
-		s.saveOutgoingMessageToHistory(txtid, recipient.String(), msgid, "text", t.Body, "", resp.Timestamp, historyLimit)
+		s.saveOutgoingMessageToHistory(txtid, recipient.String(), msgid, "text", t.Body, "", resp.Timestamp, historyLimit, msg)
 
 		// Publish sent message event to RabbitMQ
 		token := r.Context().Value("userinfo").(Values).Get("Token")

@@ -243,3 +243,47 @@ func TestOutgoingPollRow(t *testing.T) {
 		}
 	})
 }
+
+// TestOutgoingTextLinkPreviewHistory checks that an outgoing text message with
+// an ExtendedTextMessage link preview stores its metadata (including thumbnail) in datajson.
+func TestOutgoingTextLinkPreviewHistory(t *testing.T) {
+	thumb := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10}
+	msg := &waE2E.Message{
+		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text:          proto.String("Check https://example.test/item"),
+			MatchedText:   proto.String("https://example.test/item"),
+			Title:         proto.String("Example Item"),
+			Description:   proto.String("Great deal"),
+			JPEGThumbnail: thumb,
+		},
+	}
+	sent := time.Unix(1700000000, 0)
+	historyDrivers(t, func(t *testing.T, db *sqlx.DB) {
+		if err := initializeSchema(db); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("INSERT INTO users (id,name,token,history) VALUES ('text-user','Text','text-token',100)"); err != nil {
+			t.Fatal(err)
+		}
+		s := &server{db: db}
+		s.saveOutgoingMessageToHistory("text-user", "999@s.whatsapp.net", "TEXT-LP", "text", "Check https://example.test/item", "", sent, 100, msg)
+		var row HistoryMessage
+		if err := db.Get(&row, db.Rebind("SELECT * FROM message_history WHERE user_id=? AND message_id=?"), "text-user", "TEXT-LP"); err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Info    struct{ IsFromMe bool }
+			Message *waE2E.Message
+		}
+		if err := json.Unmarshal([]byte(row.DataJson), &event); err != nil {
+			t.Fatal(err)
+		}
+		ext := event.Message.GetExtendedTextMessage()
+		if !event.Info.IsFromMe || ext == nil {
+			t.Fatalf("extendedTextMessage not stored: %s", row.DataJson)
+		}
+		if ext.GetTitle() != "Example Item" || ext.GetDescription() != "Great deal" || ext.GetMatchedText() != "https://example.test/item" || string(ext.GetJPEGThumbnail()) != string(thumb) {
+			t.Fatalf("unexpected link preview fields: %+v", ext)
+		}
+	})
+}

@@ -7,6 +7,7 @@ import {
   safeMediaURL,
   downloadPayload,
   isStatusJID,
+  extractLinkPreview,
 } from './model.js';
 
 test('live and synchronized messages retain LID identity and media download metadata', () => {
@@ -167,4 +168,86 @@ test('status broadcasts are excluded without hiding contacts, groups or broadcas
     chats.filter((chat) => !isStatusJID(chat.chat_jid)),
     [chats[1]],
   );
+});
+
+test('extractLinkPreview parses incoming, outgoing, and ephemeral ExtendedTextMessage previews safely', () => {
+  const jpegRow = {
+    id: 1,
+    message_id: 'lp-1',
+    message_type: 'text',
+    text_content: 'Oferta https://www.meli.la/2hqCmGp',
+    data_json: JSON.stringify({
+      Info: { IsFromMe: false },
+      Message: {
+        ephemeralMessage: {
+          message: {
+            extendedTextMessage: {
+              text: 'Oferta https://www.meli.la/2hqCmGp',
+              matchedText: 'https://www.meli.la/2hqCmGp',
+              title: 'Máquina Kemei 2796',
+              description: 'Com lâminas extras',
+              JPEGThumbnail: '/9j/4AAQ',
+            },
+          },
+        },
+      },
+    }),
+  };
+  const parsed = normalizeMessage(jpegRow, '123@s.whatsapp.net');
+  assert.deepEqual(parsed.linkPreview, {
+    thumbnail: 'data:image/jpeg;base64,/9j/4AAQ',
+    title: 'Máquina Kemei 2796',
+    description: 'Com lâminas extras',
+    url: 'https://www.meli.la/2hqCmGp',
+    domain: 'meli.la',
+  });
+
+  const pngPreview = extractLinkPreview({
+    extendedTextMessage: {
+      title: 'PNG preview',
+      matchedText: 'https://example.test/p',
+      JPEGThumbnail: 'iVBORw0K',
+    },
+  });
+  assert.equal(pngPreview.thumbnail, 'data:image/png;base64,iVBORw0K');
+  assert.equal(pngPreview.domain, 'example.test');
+
+  assert.equal(
+    extractLinkPreview({
+      extendedTextMessage: { text: 'plain text', matchedText: 'https://x.test' },
+    }),
+    null,
+  );
+
+  const unsafe = extractLinkPreview({
+    extendedTextMessage: {
+      title: 'Unsafe links',
+      matchedText: 'javascript:alert(1)',
+      JPEGThumbnail: 'data:text/html;base64,AAAA',
+    },
+  });
+  assert.deepEqual(unsafe, {
+    thumbnail: '',
+    title: 'Unsafe links',
+    description: '',
+    url: '',
+    domain: '',
+  });
+
+  const unsafeCreds = extractLinkPreview({
+    extendedTextMessage: {
+      title: 'Creds',
+      matchedText: 'https://user:secret@example.test/path',
+      JPEGThumbnail: 'not-valid-b64!',
+    },
+  });
+  assert.equal(unsafeCreds.url, '');
+  assert.equal(unsafeCreds.thumbnail, '');
+
+  const deleted = displayMessages([
+    jpegRow,
+    { id: 2, message_id: 'del-1', message_type: 'delete', quoted_message_id: 'lp-1' },
+  ]);
+  assert.equal(deleted[0].deleted, true);
+  assert.equal(deleted[0].linkPreview, null);
 });
