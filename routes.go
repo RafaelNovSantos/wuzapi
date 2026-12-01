@@ -112,6 +112,7 @@ func (s *server) routes() {
 	s.router.Handle("/session/hmac/config", c.Then(s.GetHmacConfig())).Methods("GET")
 	s.router.Handle("/session/hmac/config", c.Then(s.DeleteHmacConfig())).Methods("DELETE")
 
+	s.router.Handle("/chat/send/raw", c.Then(s.SendRawMessage())).Methods("POST")
 	s.router.Handle("/chat/send/text", c.Then(s.SendMessage())).Methods("POST")
 	s.router.Handle("/chat/delete", c.Then(s.DeleteMessage())).Methods("POST")
 	s.router.Handle("/chat/send/image", c.Then(s.SendImage())).Methods("POST")
@@ -128,6 +129,7 @@ func (s *server) routes() {
 	s.router.Handle("/labels/message", c.Then(s.appStateHandler(labelAssociationPatch(true), sendAPIPatch))).Methods("POST")
 	s.router.Handle("/chat/mute", c.Then(s.appStateHandler(mutePatch, sendAPIPatch))).Methods("POST")
 	s.router.Handle("/chat/unread", c.Then(s.appStateHandler(unreadPatch, sendAPIPatch))).Methods("POST")
+	s.router.Handle("/chat/deletechat", c.Then(s.appStateHandler(deleteChatPatch, sendAPIPatch))).Methods("POST")
 	s.router.Handle("/chat/pinchat", c.Then(s.PinChat())).Methods("POST")
 	s.router.Handle("/chat/star", c.Then(s.StarMessage())).Methods("POST")
 	s.router.Handle("/chat/pin", c.Then(s.PinMessage())).Methods("POST")
