@@ -2876,7 +2876,8 @@ func (s *server) SendMessage() http.HandlerFunc {
 		)
 		if t.LinkPreview {
 			url = extractFirstURL(t.Body)
-			if url != "" {
+			hasFullOverride := t.Title != nil && t.Description != nil && t.PreviewImage != nil && *t.PreviewImage != ""
+			if url != "" && !hasFullOverride {
 				og = getOpenGraphData(r.Context(), url, txtid)
 			}
 		}

@@ -880,7 +880,7 @@ func fetchOpenGraphImage(ctx context.Context, pageURL *url.URL, imageURLStr stri
 
 	imgConfig, _, err := image.DecodeConfig(bytes.NewReader(imgBytes))
 	if err != nil {
-		log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to decode Open Graph image config")
+		log.Warn().Err(err).Str("imageURL", safePreviewImageLogLabel(imageURLStr)).Msg("Failed to decode Open Graph image config")
 		return
 	}
 
@@ -888,14 +888,14 @@ func fetchOpenGraphImage(ctx context.Context, pageURL *url.URL, imageURLStr stri
 		log.Warn().
 			Int("width", imgConfig.Width).
 			Int("height", imgConfig.Height).
-			Str("imageURL", imageURLStr).
+			Str("imageURL", safePreviewImageLogLabel(imageURLStr)).
 			Msg("Open Graph image dimensions too large")
 		return
 	}
 
 	img, _, err := image.Decode(bytes.NewReader(imgBytes))
 	if err != nil {
-		log.Warn().Err(err).Str("imageURL", imageURLStr).Msg("Failed to decode Open Graph image")
+		log.Warn().Err(err).Str("imageURL", safePreviewImageLogLabel(imageURLStr)).Msg("Failed to decode Open Graph image")
 		return
 	}
 
@@ -1009,6 +1009,24 @@ var (
 	thumbnailUploadGroup   singleflight.Group
 )
 
+// previewImageCacheKey returns a compact SHA-256 cache key for data: URIs
+// so large base64 payloads are not stored verbatim as cache/singleflight map keys.
+func previewImageCacheKey(imageURLStr string) string {
+	if strings.HasPrefix(imageURLStr, "data:") {
+		sum := sha256.Sum256([]byte(imageURLStr))
+		return "data:" + hex.EncodeToString(sum[:])
+	}
+	return imageURLStr
+}
+
+// safePreviewImageLogLabel avoids dumping huge base64 data URIs into logs.
+func safePreviewImageLogLabel(imageURLStr string) string {
+	if strings.HasPrefix(imageURLStr, "data:") {
+		return fmt.Sprintf("data-uri(len=%d)", len(imageURLStr))
+	}
+	return imageURLStr
+}
+
 // applyPreviewImage swaps the preview thumbnail for a caller-supplied
 // image, reusing the same decode/resize/upload path as the Open Graph one.
 // Results are cached in memory (5 min) to avoid duplicate downloads and resizes.
@@ -1017,7 +1035,8 @@ func applyPreviewImage(ctx context.Context, pageURLStr, imageURLStr string, resu
 		return
 	}
 
-	if cachedData, found := previewImageCache.Get(imageURLStr); found {
+	cacheKey := previewImageCacheKey(imageURLStr)
+	if cachedData, found := previewImageCache.Get(cacheKey); found {
 		if item, ok := cachedData.(previewImageCacheItem); ok {
 			result.ImageData = item.ImageData
 			result.HQImageData = item.HQImageData
@@ -1027,13 +1046,17 @@ func applyPreviewImage(ctx context.Context, pageURLStr, imageURLStr string, resu
 		}
 	}
 
-	pageURL, err := url.Parse(pageURLStr)
-	if err != nil {
-		log.Warn().Err(err).Str("url", pageURLStr).Msg("Failed to parse page URL for preview image override")
-		return
+	var pageURL *url.URL
+	if !strings.HasPrefix(imageURLStr, "data:") {
+		var err error
+		pageURL, err = url.Parse(pageURLStr)
+		if err != nil {
+			log.Warn().Err(err).Str("url", pageURLStr).Msg("Failed to parse page URL for preview image override")
+			return
+		}
 	}
 
-	v, err, _ := previewImageGroup.Do(imageURLStr, func() (any, error) {
+	v, err, _ := previewImageGroup.Do(cacheKey, func() (any, error) {
 		var res openGraphResult
 		fetchOpenGraphImage(ctx, pageURL, imageURLStr, &res)
 		if len(res.HQImageData) > 0 || len(res.ImageData) > 0 {
@@ -1043,7 +1066,7 @@ func applyPreviewImage(ctx context.Context, pageURLStr, imageURLStr string, resu
 				HQWidth:     res.HQWidth,
 				HQHeight:    res.HQHeight,
 			}
-			previewImageCache.Set(imageURLStr, item, cache.DefaultExpiration)
+			previewImageCache.Set(cacheKey, item, cache.DefaultExpiration)
 			return item, nil
 		}
 		return nil, fmt.Errorf("failed to fetch or decode preview image")
